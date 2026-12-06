@@ -31,7 +31,7 @@ export default function DailyQuickEntryView({
 
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [milkCategory, setMilkCategory] = useState(() =>
-    buffaloCustomers.length > 0 ? 'buffalo' : 'cow'
+    customers?.length > 0 && buffaloCustomers.length === 0 ? 'cow' : 'buffalo'
   );
   const activeCategoryCustomers = milkCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
 

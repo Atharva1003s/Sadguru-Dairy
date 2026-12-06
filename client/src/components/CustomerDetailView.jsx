@@ -45,7 +45,7 @@ export default function CustomerDetailView({
   const [milkCategory, setMilkCategory] = useState(() => {
     const initialCust = (customers || []).find((c) => c._id === initialCustomerId);
     if (initialCust) return getCustomerMilkType(initialCust);
-    return buffaloCustomers.length > 0 ? 'buffalo' : 'cow';
+    return customers?.length > 0 && buffaloCustomers.length === 0 ? 'cow' : 'buffalo';
   });
 
   const activeCategoryCustomers = milkCategory === 'buffalo' ? buffaloCustomers : cowCustomers;

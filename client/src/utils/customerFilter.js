@@ -25,6 +25,7 @@ export const filterCustomersBySearch = (customers = [], searchTerm = '') => {
     (c) =>
       String(c.serialNo).includes(term) ||
       (c.nameMarathi && c.nameMarathi.toLowerCase().includes(term)) ||
-      (c.nameEnglish && c.nameEnglish.toLowerCase().includes(term))
+      (c.nameEnglish && c.nameEnglish.toLowerCase().includes(term)) ||
+      (c.phone && c.phone.includes(term))
   );
 };

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
+import { splitCustomersByMilkType, filterCustomersBySearch } from '../utils/customerFilter';
+import MilkCategoryTabs from './MilkCategoryTabs';
 
 export default function CustomerManagement({
   customers,
@@ -21,20 +23,22 @@ export default function CustomerManagement({
   onAddNewCustomer,
 }) {
   const { language, t, customerName } = useLanguage();
+  const { buffalo: buffaloCustomers, cow: cowCustomers } = splitCustomersByMilkType(customers);
+
+  const [milkCategory, setMilkCategory] = useState(() =>
+    customers?.length > 0 && buffaloCustomers.length === 0 ? 'cow' : 'buffalo'
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [statusErr, setStatusErr] = useState('');
 
-  const filtered = (customers || []).filter((c) => {
-    if (!searchTerm.trim()) return true;
-    const term = searchTerm.toLowerCase().trim();
-    return (
-      String(c.serialNo).includes(term) ||
-      (c.nameMarathi && c.nameMarathi.includes(term)) ||
-      (c.nameEnglish && c.nameEnglish.toLowerCase().includes(term)) ||
-      (c.phone && c.phone.includes(term))
-    );
-  });
+  const activeCategoryCustomers = milkCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
+  const filtered = filterCustomersBySearch(activeCategoryCustomers, searchTerm);
+
+  const handleCategoryChange = (nextCategory) => {
+    setMilkCategory(nextCategory);
+    setSearchTerm('');
+  };
 
   const handleResetPin = async (customer) => {
     const confirmPrompt =
@@ -95,7 +99,16 @@ export default function CustomerManagement({
     <div className="space-y-4">
       {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
-        <div className="relative min-w-[260px] flex-1 max-w-sm">
+        <div className="w-full sm:w-auto sm:min-w-[300px]">
+          <MilkCategoryTabs
+            activeCategory={milkCategory}
+            onChange={handleCategoryChange}
+            buffaloCount={buffaloCustomers.length}
+            cowCount={cowCustomers.length}
+          />
+        </div>
+
+        <div className="relative min-w-[220px] flex-1 max-w-sm">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
@@ -146,75 +159,83 @@ export default function CustomerManagement({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {filtered.map((c, idx) => (
-                <tr
-                  key={c._id}
-                  className={`divide-x divide-slate-100 hover:bg-blue-50/40 transition-colors ${
-                    idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'
-                  }`}
-                >
-                  <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700">
-                    #{c.serialNo}
-                  </td>
-                  <td className="py-2.5 px-4 font-bold text-slate-900">
-                    <div>{customerName(c)}</div>
-                    <div className="text-[10px] text-slate-400 font-normal">
-                      {language === 'mr' ? c.nameEnglish : c.nameMarathi}
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 font-mono text-slate-600">
-                    {c.phone}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-semibold">
-                    {c.milkType === 'buffalo' ? (
-                      <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200 text-[11px]">
-                        🐃 {t('buffalo')}
-                      </span>
-                    ) : (
-                      <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200 text-[11px]">
-                        🐄 {t('cow')}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-bold text-slate-800">
-                    {c.defaultQuantity} {t('litres')}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-bold text-indigo-700">
-                    {c.customRate ? `₹${c.customRate}` : t('defaultWord')}
-                  </td>
-                  <td className="py-2.5 px-3 text-center font-mono text-slate-500">
-                    {c.pin || '1234'}
-                  </td>
-                  <td className="py-2.5 px-3 text-center">
-                    <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onEditCustomer(c)}
-                        className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors cursor-pointer"
-                        title="Edit Customer"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResetPin(c)}
-                        className="p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
-                        title="Reset PIN (1234)"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(c)}
-                        className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-colors cursor-pointer"
-                        title="Deactivate Customer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              {filtered.length > 0 ? (
+                filtered.map((c, idx) => (
+                  <tr
+                    key={c._id}
+                    className={`divide-x divide-slate-100 hover:bg-blue-50/40 transition-colors ${
+                      idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'
+                    }`}
+                  >
+                    <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700">
+                      #{c.serialNo}
+                    </td>
+                    <td className="py-2.5 px-4 font-bold text-slate-900">
+                      <div>{customerName(c)}</div>
+                      <div className="text-[10px] text-slate-400 font-normal">
+                        {language === 'mr' ? c.nameEnglish : c.nameMarathi}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-600">
+                      {c.phone}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-semibold">
+                      {c.milkType === 'buffalo' ? (
+                        <span className="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200 text-[11px]">
+                          🐃 {t('buffalo')}
+                        </span>
+                      ) : (
+                        <span className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200 text-[11px]">
+                          🐄 {t('cow')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-bold text-slate-800">
+                      {c.defaultQuantity} {t('litres')}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-bold text-indigo-700">
+                      {c.customRate ? `₹${c.customRate}` : t('defaultWord')}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-slate-500">
+                      {c.pin || '1234'}
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onEditCustomer(c)}
+                          className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors cursor-pointer"
+                          title="Edit Customer"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResetPin(c)}
+                          className="p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg transition-colors cursor-pointer"
+                          title="Reset PIN (1234)"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(c)}
+                          className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-colors cursor-pointer"
+                          title="Deactivate Customer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan="8" className="py-8 text-center text-slate-400">
+                    {t('noCustomerFound')}
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
