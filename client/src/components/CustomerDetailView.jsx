@@ -21,6 +21,12 @@ import {
   ENGLISH_MONTHS,
   formatCurrency,
 } from '../utils/marathiUtils';
+import {
+  getCustomerMilkType,
+  splitCustomersByMilkType,
+  filterCustomersBySearch,
+} from '../utils/customerFilter';
+import MilkCategoryTabs from './MilkCategoryTabs';
 
 export default function CustomerDetailView({
   customers,
@@ -34,9 +40,25 @@ export default function CustomerDetailView({
   const { language, t, customerName } = useLanguage();
   const today = new Date();
 
-  const [selectedCustomerId, setSelectedCustomerId] = useState(
-    initialCustomerId || (customers.length > 0 ? customers[0]._id : '')
-  );
+  const { buffalo: buffaloCustomers, cow: cowCustomers } = splitCustomersByMilkType(customers);
+
+  const [milkCategory, setMilkCategory] = useState(() => {
+    const initialCust = (customers || []).find((c) => c._id === initialCustomerId);
+    if (initialCust) return getCustomerMilkType(initialCust);
+    return buffaloCustomers.length > 0 ? 'buffalo' : 'cow';
+  });
+
+  const activeCategoryCustomers = milkCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
+    if (
+      initialCustomerId &&
+      activeCategoryCustomers.some((c) => c._id === initialCustomerId)
+    ) {
+      return initialCustomerId;
+    }
+    return activeCategoryCustomers.length > 0 ? activeCategoryCustomers[0]._id : '';
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [customerData, setCustomerData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -45,10 +67,21 @@ export default function CustomerDetailView({
   const monthNames = language === 'mr' ? MARATHI_MONTHS : ENGLISH_MONTHS;
 
   useEffect(() => {
+    if (
+      activeCategoryCustomers.length > 0 &&
+      !activeCategoryCustomers.some((c) => c._id === selectedCustomerId)
+    ) {
+      setSelectedCustomerId(activeCategoryCustomers[0]._id);
+    } else if (activeCategoryCustomers.length === 0 && selectedCustomerId) {
+      setSelectedCustomerId('');
+    }
+  }, [customers, milkCategory, selectedCustomerId]);
+
+  useEffect(() => {
     if (selectedCustomerId) {
       loadCustomerData(selectedCustomerId);
     }
-  }, [selectedCustomerId, year, month]);
+  }, [selectedCustomerId, year, month, customers]);
 
   const loadCustomerData = async (cId) => {
     setLoading(true);
@@ -67,17 +100,28 @@ export default function CustomerDetailView({
     }
   };
 
-  const filteredCustomers = (customers || []).filter((c) => {
-    if (!searchTerm.trim()) return true;
-    const term = searchTerm.toLowerCase().trim();
-    return (
-      String(c.serialNo).includes(term) ||
-      (c.nameMarathi && c.nameMarathi.includes(term)) ||
-      (c.nameEnglish && c.nameEnglish.toLowerCase().includes(term))
-    );
-  });
+  const filteredCustomers = filterCustomersBySearch(activeCategoryCustomers, searchTerm);
 
-  const selectedCustomerObj = (customers || []).find((c) => c._id === selectedCustomerId);
+  const handleCategoryChange = (nextCategory) => {
+    setMilkCategory(nextCategory);
+    setSearchTerm('');
+    const nextList = nextCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
+    setSelectedCustomerId(nextList.length > 0 ? nextList[0]._id : '');
+  };
+
+  const handleSearchChange = (value) => {
+    setSearchTerm(value);
+    const matches = filterCustomersBySearch(activeCategoryCustomers, value);
+    if (
+      value.trim() &&
+      matches.length > 0 &&
+      !matches.some((c) => c._id === selectedCustomerId)
+    ) {
+      setSelectedCustomerId(matches[0]._id);
+    }
+  };
+
+  const selectedCustomerObj = activeCategoryCustomers.find((c) => c._id === selectedCustomerId);
 
   // Calculate statistics
   let totalDaysTaken = 0;
@@ -94,18 +138,29 @@ export default function CustomerDetailView({
   return (
     <div className="space-y-5">
       {/* Customer Picker Toolbar */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div className="flex-1 min-w-[280px]">
-          <label className="block text-xs font-bold text-slate-700 mb-1.5">
-            {t('selectCustomerPrompt')}
-          </label>
+      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-wrap items-end justify-between gap-4">
+        <div className="flex-1 min-w-[280px] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-bold text-slate-700">
+              {t('selectCustomerPrompt')}
+            </label>
+            <div className="w-full sm:w-auto sm:min-w-[300px]">
+              <MilkCategoryTabs
+                activeCategory={milkCategory}
+                onChange={handleCategoryChange}
+                buffaloCount={buffaloCustomers.length}
+                cowCount={cowCustomers.length}
+              />
+            </div>
+          </div>
+
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder={t('searchCustPlaceholder')}
                 className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
               />
@@ -113,13 +168,19 @@ export default function CustomerDetailView({
             <select
               value={selectedCustomerId}
               onChange={(e) => setSelectedCustomerId(e.target.value)}
-              className="py-2 px-3 text-xs font-bold bg-blue-50 border border-blue-200 rounded-xl text-blue-950 focus:ring-2 focus:ring-blue-500 outline-none max-w-[220px]"
+              className="py-2 px-3 text-xs font-bold bg-blue-50 border border-blue-200 rounded-xl text-blue-950 focus:ring-2 focus:ring-blue-500 outline-none max-w-[240px]"
             >
-              {filteredCustomers.map((c) => (
-                <option key={c._id} value={c._id}>
-                  #{c.serialNo} &bull; {customerName(c)} ({c.milkType === 'buffalo' ? t('buffalo') : t('cow')})
+              {filteredCustomers.length > 0 ? (
+                filteredCustomers.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    #{c.serialNo} &bull; {customerName(c)}
+                  </option>
+                ))
+              ) : (
+                <option value="" disabled>
+                  {t('noCustomerFound')}
                 </option>
-              ))}
+              )}
             </select>
           </div>
         </div>

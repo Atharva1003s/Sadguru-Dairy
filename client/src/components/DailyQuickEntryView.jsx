@@ -15,6 +15,8 @@ import {
 import { api } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { MARATHI_DAYS, MARATHI_MONTHS, ENGLISH_MONTHS } from '../utils/marathiUtils';
+import { splitCustomersByMilkType, filterCustomersBySearch } from '../utils/customerFilter';
+import MilkCategoryTabs from './MilkCategoryTabs';
 
 export default function DailyQuickEntryView({
   customers,
@@ -25,9 +27,16 @@ export default function DailyQuickEntryView({
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
+  const { buffalo: buffaloCustomers, cow: cowCustomers } = splitCustomersByMilkType(customers);
+
   const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [milkCategory, setMilkCategory] = useState(() =>
+    buffaloCustomers.length > 0 ? 'buffalo' : 'cow'
+  );
+  const activeCategoryCustomers = milkCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
+
   const [selectedCustomerId, setSelectedCustomerId] = useState(
-    customers.length > 0 ? customers[0]._id : ''
+    activeCategoryCustomers.length > 0 ? activeCategoryCustomers[0]._id : ''
   );
   const [searchTerm, setSearchTerm] = useState('');
   const [qty, setQty] = useState(1.0);
@@ -39,17 +48,27 @@ export default function DailyQuickEntryView({
   const monthNames = language === 'mr' ? MARATHI_MONTHS : ENGLISH_MONTHS;
   const dayNames = language === 'mr' ? MARATHI_DAYS : englishDays;
 
-  const filteredCustomers = (customers || []).filter((c) => {
-    if (!searchTerm.trim()) return true;
-    const term = searchTerm.toLowerCase().trim();
-    return (
-      String(c.serialNo).includes(term) ||
-      (c.nameMarathi && c.nameMarathi.includes(term)) ||
-      (c.nameEnglish && c.nameEnglish.toLowerCase().includes(term))
-    );
-  });
+  const filteredCustomers = filterCustomersBySearch(activeCategoryCustomers, searchTerm);
 
-  const selectedCustomerObj = (customers || []).find((c) => c._id === selectedCustomerId);
+  const selectedCustomerObj = activeCategoryCustomers.find((c) => c._id === selectedCustomerId);
+
+  useEffect(() => {
+    if (
+      activeCategoryCustomers.length > 0 &&
+      !activeCategoryCustomers.some((c) => c._id === selectedCustomerId)
+    ) {
+      setSelectedCustomerId(activeCategoryCustomers[0]._id);
+    } else if (activeCategoryCustomers.length === 0 && selectedCustomerId) {
+      setSelectedCustomerId('');
+    }
+  }, [customers, milkCategory, selectedCustomerId]);
+
+  const handleCategoryChange = (nextCategory) => {
+    setMilkCategory(nextCategory);
+    setSearchTerm('');
+    const nextList = nextCategory === 'buffalo' ? buffaloCustomers : cowCustomers;
+    setSelectedCustomerId(nextList.length > 0 ? nextList[0]._id : '');
+  };
 
   useEffect(() => {
     if (selectedCustomerObj) {
@@ -149,11 +168,20 @@ export default function DailyQuickEntryView({
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700">
               २. {t('selectCustomerLabel')}
             </label>
-            <div className="relative mb-2">
+
+            {/* Separate Buffalo & Cow Customer Lists */}
+            <MilkCategoryTabs
+              activeCategory={milkCategory}
+              onChange={handleCategoryChange}
+              buffaloCount={buffaloCustomers.length}
+              cowCount={cowCustomers.length}
+            />
+
+            <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
@@ -165,31 +193,37 @@ export default function DailyQuickEntryView({
             </div>
 
             <div className="max-h-64 overflow-y-auto space-y-1 pr-1">
-              {filteredCustomers.map((c) => {
-                const isSelected = c._id === selectedCustomerId;
-                return (
-                  <button
-                    key={c._id}
-                    type="button"
-                    onClick={() => setSelectedCustomerId(c._id)}
-                    className={`w-full p-2.5 rounded-xl text-left text-xs transition-all flex items-center justify-between cursor-pointer border ${
-                      isSelected
-                        ? 'bg-blue-600 text-white font-bold border-blue-600 shadow-sm'
-                        : 'bg-slate-50 text-slate-800 border-slate-100 hover:bg-blue-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className={`font-mono text-[11px] ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
-                        #{c.serialNo}
+              {filteredCustomers.length > 0 ? (
+                filteredCustomers.map((c) => {
+                  const isSelected = c._id === selectedCustomerId;
+                  return (
+                    <button
+                      key={c._id}
+                      type="button"
+                      onClick={() => setSelectedCustomerId(c._id)}
+                      className={`w-full p-2.5 rounded-xl text-left text-xs transition-all flex items-center justify-between cursor-pointer border ${
+                        isSelected
+                          ? 'bg-blue-600 text-white font-bold border-blue-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-800 border-slate-100 hover:bg-blue-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className={`font-mono text-[11px] ${isSelected ? 'text-blue-100' : 'text-slate-500'}`}>
+                          #{c.serialNo}
+                        </span>
+                        <span className="truncate">{customerName(c)}</span>
+                      </div>
+                      <span className={`text-[10px] font-semibold ${isSelected ? 'text-sky-200' : 'text-slate-400'}`}>
+                        {c.defaultQuantity}L
                       </span>
-                      <span className="truncate">{customerName(c)}</span>
-                    </div>
-                    <span className={`text-[10px] font-semibold ${isSelected ? 'text-sky-200' : 'text-slate-400'}`}>
-                      {c.defaultQuantity}L
-                    </span>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  {t('noCustomerFound')}
+                </div>
+              )}
             </div>
           </div>
         </div>
